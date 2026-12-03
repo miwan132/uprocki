@@ -1,0 +1,28 @@
+
+# CMake / Ninja
+build/
+cmake-build-*/
+
+# Compiled objects and binaries
+*.o
+*.obj
+*.elf
+*.hex
+*.bin
+*.map
+*.a
+*.so
+
+# Debugging
+*.log
+*.su
+
+# IDE
+.vscode/
+.idea/
+
+# Temporary files
+*~
+*.swp
+*.swo
+.DS_Store
