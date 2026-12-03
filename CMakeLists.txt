@@ -18,11 +18,9 @@ add_executable(${PROJECT_NAME}
     device/system_MKL05Z4.c
     src/startup_runtime.c
     src/main.c
-    src/gpio.c
     src/uart.c
     src/spi.c
     src/ftoa.c
-    src/klaw.c
 )
 
 # Startup ma przekazywać sterowanie do naszej funkcji,

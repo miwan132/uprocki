@@ -242,10 +242,10 @@ przycisk_typ przyciski0[] = {
     {126, 239, 167, 280, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "=", '='},
     {179, 239, 220, 280, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "/", '/'},
 
-    {20,  292, 61,  320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "alt", 'a'},
-    {73,  292, 114, 320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "<", '<'},
-    {126, 292, 167, 320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), ">", '>'},
-    {179, 292, 220, 320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "clr", 'c'}
+    {20,  292, 61,  319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "alt", 'a'},
+    {73,  292, 114, 319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "<", '<'},
+    {126, 292, 167, 319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), ">", '>'},
+    {179, 292, 220, 319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "clr", 'c'}
 };
 
 przycisk_typ przyciski1[] = {
@@ -269,10 +269,15 @@ przycisk_typ przyciski1[] = {
     {126, 239, 167, 280, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "=", '='},
     {179, 239, 220, 280, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "/", '/'},
 
-    {20,  292, 61,  320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "alt", 'a'},
-    {73,  292, 114, 320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "<", '<'},
-    {126, 292, 167, 320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), ">", '>'},
-    {179, 292, 220, 320, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "clr", 'c'}
+    {20,  292, 61,  319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "alt", 'a'},
+    {73,  292, 114, 319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "<", '<'},
+    {126, 292, 167, 319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), ">", '>'},
+    {179, 292, 220, 319, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "clr", 'c'}
+};
+
+przycisk_typ przyciski2[] = {
+    {170, 285, 195, 310, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "+", '+'},
+    {205, 285, 230, 310, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "-", '-'}
 };
 
 void opoznienie_ms(uint32_t czas)
@@ -318,7 +323,6 @@ float liczba(char **cyfra)
 
 float dodaj_odejmij(char **cyfra)
 {
-
     float a = pomnoz_podziel(cyfra);
 
     while(**cyfra == '+' || **cyfra == '-')
@@ -330,13 +334,11 @@ float dodaj_odejmij(char **cyfra)
         if (znak=='+'){a=a+b;}
         else {a=a-b;}
     }
-    
     return a;
 }
 
 float pomnoz_podziel(char **cyfra)
 {
-
     float a = potega(cyfra);
     
     while(**cyfra == '*' || **cyfra == '/')
@@ -353,6 +355,7 @@ float pomnoz_podziel(char **cyfra)
 
 float potega(char **cyfra)
 {
+    if (**cyfra == '-'){(*cyfra)++; return -potega(cyfra);}
 
     float a = funkcje(cyfra);
 
@@ -368,7 +371,7 @@ float potega(char **cyfra)
 
 float funkcje(char **cyfra)
 {
-    float a = 0;
+    if(**cyfra == '-'){(*cyfra)++; return -funkcje(cyfra);}
 
     if(**cyfra == 's')
     {
@@ -398,16 +401,11 @@ float funkcje(char **cyfra)
         float a = nawiasy(cyfra);
         return logf(a);
     }
-
-    a = nawiasy(cyfra);
-    
-    return a;
-
+    return nawiasy(cyfra);
 }
 
 float nawiasy(char **cyfra)
 {
-                                                                                     
     if(**cyfra == '(')
     {
         (*cyfra)++;
@@ -419,9 +417,7 @@ float nawiasy(char **cyfra)
             return a;
         }
     }
-
     return liczba(cyfra);
-
 }
 
 void GPIO_init()
@@ -775,31 +771,48 @@ void rysuj_hud()
 
 }
 
-void wykres()
+void wykres(uint8_t zoom)
 {   
+    if (zoom == 0){zoom++;}
+    if (zoom == 255){zoom--;}
 
+    uint16_t px, py;
     float wynik = 0;
 
-
     lcd_prostokat(0, 0, 239, 319, kolor_rgb(1,1,1));
-
     lcd_prostokat(119, 0, 119, 319, kolor_rgb(255,255,255));
-
     lcd_prostokat(0, 159, 239, 159, kolor_rgb(255,255,255));
 
-    zmienna_X = -12;
+    rysuj_przycisk(przyciski2[0]);
+    rysuj_przycisk(przyciski2[1]);
+
+    zmienna_X = -12.0f/zoom;
+
+    int8_t podzialka = -120;
 
     for(uint8_t i = 0; i<=239; i++)
     {
-        zmienna_X+=0.1;
-        char *wyrazenie_wsk = wyrazenie;
-        wynik = dodaj_odejmij(&wyrazenie_wsk);
+        zmienna_X+=0.1f/zoom;
+        podzialka+=1;
 
-        if (wynik > 159){wynik = 159;}
+        if (podzialka % 10 == 0)
+        {
+            lcd_prostokat(i, 158, i, 160, kolor_rgb(255,255,255));
+            lcd_prostokat(118, 40+i, 120, 40+i, kolor_rgb(255,255,255));
+        }
+
+        char *wyrazenie_wsk = wyrazenie;
+        wynik = zoom*10*dodaj_odejmij(&wyrazenie_wsk);
+
+        if (wynik > 159){wynik = 159;} 
         if (wynik < -159){wynik = -159;}
 
-        lcd_prostokat(i, 159 - wynik, i, 159-wynik, kolor_rgb(255, 162, 0));
+        uint8_t kolor=255;
 
+        if (wynik <0) {kolor = -wynik;}
+        if (wynik >=0) {kolor = wynik;}
+
+        lcd_prostokat(i, 159 - wynik, i, 159-wynik, kolor_rgb(255, 241-kolor*3/2, kolor*3/2));
     }
 
     while(1)
@@ -807,9 +820,27 @@ void wykres()
         if (dotyk_IRQ)
         {
             for (volatile uint32_t d = 0; d < 50000; d++);
-
             if (!(PTA->PDIR & (1 << dotyk_IRQ_pin)))
             {
+                px = dotyk_odczyt_k(ramka_x);
+                py = dotyk_odczyt_k(ramka_y);
+                for (uint8_t i = 0; i<2; i++)
+                {
+                    if (px >= przyciski2[i].x0 && px <= przyciski2[i].x1 && py >= przyciski2[i].y0 && py <= przyciski2[i].y1)
+                    {
+                        if (przyciski2[i].znak == '+' && zoom <254) {zoom+=2;}
+                        if (przyciski2[i].znak == '-' && zoom > 1) {zoom-=2;}
+
+                        NVIC_ClearPendingIRQ(PORTA_IRQn);
+                        PORTA->ISFR = (1 << dotyk_IRQ_pin);
+                        dotyk_IRQ = 0;
+                        
+                        return wykres(zoom);
+                    }
+                }
+                NVIC_ClearPendingIRQ(PORTA_IRQn);
+                PORTA->ISFR = (1 << dotyk_IRQ_pin);
+                dotyk_IRQ = 0;
                 rysuj_hud();
                 break;
             }
@@ -819,6 +850,12 @@ void wykres()
 
 void kalibracja()
 {
+
+    // wyrazenie[0]='X';
+    // wyrazenie[1]='\0';
+
+    // wykres(1);
+
     uint16_t y1, y2, y3, y4;
     uint16_t x1, x2, x3, x4;
 
@@ -881,6 +918,7 @@ void dopisz_do_wyrazenia(char *znak)
         dlugosc_wyrazenia++;
         kursor +=8;
     }
+    wyrazenie[dlugosc_wyrazenia] = '\0';
 }
 
 void wyczysc_kalk()
@@ -961,7 +999,7 @@ void przycisk_skan()
                 while(wyrazenie[i]!= '\0')
                 {
                     if(wyrazenie[i]=='X'){
-                    wykres();
+                    wykres(10);
 
                     strona = 0;
                     dlugosc_wyrazenia = 0;
@@ -1037,7 +1075,7 @@ void przycisk_skan()
 
             if(znak == 'e')
             {
-                dopisz_do_wyrazenia("2.77");
+                dopisz_do_wyrazenia("2.72");
                 return;
             }
 
