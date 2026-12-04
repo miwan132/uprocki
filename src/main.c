@@ -1,3 +1,7 @@
+// TODO
+// DODAC SYS TICK
+// POTESTOWAC WYRAZENIA
+// RAMKA UART DO STM
 
 #include <stdint.h>
 #include <math.h>
@@ -36,6 +40,9 @@ od lewej
 
 #define kolor_rgb(r,g,b) ((((r_to_rgb(r))<<11)&kolor_r) | (((g_to_rgb(g))<<5)& kolor_g) | ((b_to_rgb(b))&kolor_b))
 
+
+#define LCD_SPEED 16000000U
+#define TOUCH_SPEED 2000000U
 
 //KOMENDY
 #define SOFTWARE_RESET      0x01 // po nim trzeba czekac 5ms/120ms dla sleep out
@@ -89,6 +96,13 @@ B6  RESET
 #define lcd_DC_pin      10
 #define lcd_RESET_pin   6
 
+// typedef enum
+// {
+//     liczenie,
+//     rysowanie_wykresu
+// }stan_typ;
+
+//stan_typ stan = {liczenie};
 
 volatile uint8_t dotyk_IRQ = 0;
 static uint8_t kursor = 30;
@@ -102,6 +116,7 @@ float bx=0;
 float by=0;
 
 float zmienna_X = 0;
+float zmienna_Y = 0;
 
 float dodaj_odejmij(char **cyfra);
 float pomnoz_podziel(char **cyfra);
@@ -296,7 +311,6 @@ float liczba(char **cyfra)
     if(znak=='-'){(*cyfra)++;}
     while(**cyfra >= '0' && **cyfra <='9')
     {
-        
         wynik = wynik * 10 + (**cyfra - '0');
         (*cyfra)++;
 
@@ -315,6 +329,11 @@ float liczba(char **cyfra)
     {
         (*cyfra)++;
         wynik = zmienna_X;
+    }
+    if(**cyfra == 'Y')
+    {
+        (*cyfra)++;
+        wynik = zmienna_Y;
     }
 
     if (znak == '-') {return -wynik;}
@@ -382,7 +401,6 @@ float funkcje(char **cyfra)
             float a = nawiasy(cyfra);
             return sinf(a);
         }
-            
         (*cyfra)+=3;
         float a = nawiasy(cyfra);
         return sqrtf(a);
@@ -481,13 +499,11 @@ uint16_t dotyk_odczyt(uint8_t ramka)
     dotyk_off();
 
     return wynik;
-
 }
 
 uint16_t dotyk_odczyt_k(uint8_t ramka)
 {
     uint16_t raw = dotyk_odczyt(ramka);
-
     float pozycja=1;
 
     if(ramka == ramka_x)
@@ -496,29 +512,49 @@ uint16_t dotyk_odczyt_k(uint8_t ramka)
         pozycja=(raw - bx)/ax;
         if (pozycja<0){pozycja = 0;}
         if (pozycja>239){pozycja = 239;}
-        
     }    
     if(ramka == ramka_y)
     {
         pozycja=(raw - by)/ay;
         if (pozycja<0){pozycja = 0;}
         if (pozycja>319){pozycja = 319;}
-
     }
     return (uint16_t) pozycja;
 }
 
+void dotyk_kasuj_flagi()
+{
+    NVIC_ClearPendingIRQ(PORTA_IRQn);
+    PORTA->ISFR = (1 << dotyk_IRQ_pin);
+    dotyk_IRQ = 0;
+}
+
+void czekaj_na_dotyk()
+{
+    while (1)
+    {
+        if (dotyk_IRQ)
+        {
+            for (volatile uint32_t d = 0; d < 50000; d++);
+
+            if (!(PTA->PDIR & (1 << dotyk_IRQ_pin)))
+            {
+                dotyk_kasuj_flagi();
+                return;
+            }
+            dotyk_kasuj_flagi();
+        }
+    }
+}
+
 void PORTA_IRQHandler(void)
 {
-
     if(PORTA->ISFR & (1<<dotyk_IRQ_pin))
     {
         dotyk_IRQ = 1;
         PORTA->ISFR = (1<<dotyk_IRQ_pin);
         NVIC_ClearPendingIRQ(PORTA_IRQn);
     }
-
-
 }
 
 void lcd_on()
@@ -544,51 +580,35 @@ void lcd_data_mode()
 void lcd_wyslanie_komendy(uint8_t komenda)
 {
     dotyk_off();
-
     lcd_on();
-
     lcd_command_mode();
-
     spi_master_write(komenda);
-
     lcd_off();
-
 }
 
 void lcd_wyslanie_danej(uint8_t dana)
 {
     dotyk_off();
-
     lcd_on();
-
     lcd_data_mode();
-
     spi_master_write(dana);
-
     lcd_off();
-
 }
 
 void lcd_odczyt_komendy(uint8_t ramka, uint8_t *id)
 {
     dotyk_off();
-
     lcd_on();
 
     PTB->PCOR = (1<<lcd_DC_pin);
-
     spi_master_write(ramka);
-
     PTB->PSOR = (1<<lcd_DC_pin);
 
     uint8_t id_temp[4];
 
     id_temp[0] = spi_master_write(0x00); // pierwszy bit tego bajtu jest dummy
-
     id_temp[1] = spi_master_write(0x00); 
-
     id_temp[2] = spi_master_write(0x00);
-
     id_temp[3]= spi_master_write(0x00); // tylko 1 bit
 
     lcd_off();
@@ -596,7 +616,6 @@ void lcd_odczyt_komendy(uint8_t ramka, uint8_t *id)
     id[0] = (uint8_t)((id_temp[0] << 1) | (id_temp[1] >> 7));
     id[1] = (uint8_t)((id_temp[1] << 1) | (id_temp[2] >> 7));
     id[2] = (uint8_t)((id_temp[2] << 1) | (id_temp[3] >> 7));
-
 }
 
 void lcd_reset()
@@ -696,64 +715,37 @@ void lcd_tekst(uint16_t x, uint16_t y, const char *tekst, uint16_t kolor_tekstu,
         lcd_znak(x,y,*tekst, kolor_tekstu, kolor_tla);
         x+=8; 
         tekst++;
-
     }
 }
 
 void rysuj_przycisk(przycisk_typ przycisk)
 {
     uint8_t i=0;
-
     lcd_prostokat(przycisk.x0, przycisk.y0, przycisk.x1, przycisk.y1, przycisk.kolor_przycisku);
-
-    while(przycisk.tekst[i] !='\0')
-    {
-        i++;
-    }
-
+    while(przycisk.tekst[i] !='\0'){i++;}
     lcd_tekst(przycisk.x0 + (przycisk.x1-przycisk.x0+4-8*i)/2, (przycisk.y0+przycisk.y1)/2 - 2, przycisk.tekst, przycisk.kolor_tekstu, przycisk.kolor_przycisku);
-
 }
 
 void punkt_kalibracyjny(uint16_t x, uint16_t y, uint16_t *x_kal, uint16_t *y_kal)
 {
     uart_print("kalibracja, dotknij punktu\r\n");
 
-    NVIC_ClearPendingIRQ(PORTA_IRQn);
-    PORTA->ISFR = (1 << dotyk_IRQ_pin);
-    dotyk_IRQ = 0;
-
+    dotyk_kasuj_flagi();
     lcd_prostokat(x-10,y-10,x+10,y+10, kolor_r);
 
-    while(1)
-    {
-        if (dotyk_IRQ)
-        {
-            opoznienie_ms(100);
+    czekaj_na_dotyk();
 
-            if (!(PTA->PDIR & (1 << dotyk_IRQ_pin)))
-            {
-                dotyk_IRQ = 0;
-                *x_kal = dotyk_odczyt(ramka_x);
-                *y_kal = dotyk_odczyt(ramka_y);
+    *x_kal = dotyk_odczyt(ramka_x);
+    *y_kal = dotyk_odczyt(ramka_y);
 
+    dotyk_kasuj_flagi();
 
-                while(!(PTA->PDIR & (1 << dotyk_IRQ_pin))); 
-                opoznienie_ms(50);
+    while(!(PTA->PDIR & (1 << dotyk_IRQ_pin))); 
+    opoznienie_ms(50);
 
-                lcd_prostokat(x-10,y-10,x+10,y+10, kolor_g);
+    lcd_prostokat(x-10,y-10,x+10,y+10, kolor_g);
 
-                NVIC_ClearPendingIRQ(PORTA_IRQn);
-                PORTA->ISFR = (1 << dotyk_IRQ_pin);
-                dotyk_IRQ = 0;
-                break;
-
-            }
-            NVIC_ClearPendingIRQ(PORTA_IRQn);
-            PORTA->ISFR = (1 << dotyk_IRQ_pin);
-            dotyk_IRQ = 0;
-        }
-    }
+    dotyk_kasuj_flagi();
 }
 
 void rysuj_hud()
@@ -771,14 +763,21 @@ void rysuj_hud()
 
 }
 
-void wykres(uint8_t zoom)
-{   
-    if (zoom == 0){zoom++;}
-    if (zoom == 255){zoom--;}
+void dopisz_do_wyrazenia(char *znak)
+{
+    while(*znak!='\0')
+    {
+        lcd_znak(kursor, 40, *znak, kolor_rgb(1,1,1), kolor_rgb(255,255,255));
+        wyrazenie[dlugosc_wyrazenia] = *znak;
+        znak++;
+        dlugosc_wyrazenia++;
+        kursor +=8;
+    }
+    wyrazenie[dlugosc_wyrazenia] = '\0';
+}
 
-    uint16_t px, py;
-    float wynik = 0;
-
+void wykres_layout()
+{
     lcd_prostokat(0, 0, 239, 319, kolor_rgb(1,1,1));
     lcd_prostokat(119, 0, 119, 319, kolor_rgb(255,255,255));
     lcd_prostokat(0, 159, 239, 159, kolor_rgb(255,255,255));
@@ -786,13 +785,10 @@ void wykres(uint8_t zoom)
     rysuj_przycisk(przyciski2[0]);
     rysuj_przycisk(przyciski2[1]);
 
-    zmienna_X = -12.0f/zoom;
-
     int8_t podzialka = -120;
 
     for(uint8_t i = 0; i<=239; i++)
     {
-        zmienna_X+=0.1f/zoom;
         podzialka+=1;
 
         if (podzialka % 10 == 0)
@@ -800,12 +796,26 @@ void wykres(uint8_t zoom)
             lcd_prostokat(i, 158, i, 160, kolor_rgb(255,255,255));
             lcd_prostokat(118, 40+i, 120, 40+i, kolor_rgb(255,255,255));
         }
+    }
+}
+
+void wykres(uint8_t zoom)
+{   
+    wykres_layout();
+
+    uint16_t px, py;
+    float wynik = 0;
+
+    zmienna_X = -12.0f/zoom;
+
+    for(uint8_t i = 0; i<=239; i++)
+    {
+        zmienna_X+=0.1f/zoom;
 
         char *wyrazenie_wsk = wyrazenie;
         wynik = zoom*10*dodaj_odejmij(&wyrazenie_wsk);
 
-        if (wynik > 159){wynik = 159;} 
-        if (wynik < -159){wynik = -159;}
+        if (!(wynik < 159 && wynik > -159)){continue;} 
 
         uint8_t kolor=255;
 
@@ -814,55 +824,103 @@ void wykres(uint8_t zoom)
 
         lcd_prostokat(i, 159 - wynik, i, 159-wynik, kolor_rgb(255, 241-kolor*3/2, kolor*3/2));
     }
+}
 
-    while(1)
+void wykres_3d(uint8_t zoom)
+{
+    wykres_layout();
+
+    float wynik = 0;
+    zmienna_Y = 7.0f/zoom;
+
+    for(int8_t y_px = -70; y_px<70; y_px++)
     {
-        if (dotyk_IRQ)
+        zmienna_X = -7.0f/zoom;
+        for(int8_t x_px = -70; x_px<70; x_px++)
         {
-            for (volatile uint32_t d = 0; d < 50000; d++);
-            if (!(PTA->PDIR & (1 << dotyk_IRQ_pin)))
-            {
-                px = dotyk_odczyt_k(ramka_x);
-                py = dotyk_odczyt_k(ramka_y);
-                for (uint8_t i = 0; i<2; i++)
-                {
-                    if (px >= przyciski2[i].x0 && px <= przyciski2[i].x1 && py >= przyciski2[i].y0 && py <= przyciski2[i].y1)
-                    {
-                        if (przyciski2[i].znak == '+' && zoom <254) {zoom+=2;}
-                        if (przyciski2[i].znak == '-' && zoom > 1) {zoom-=2;}
+            char *wyrazenie_wsk = wyrazenie;
+            wynik = zoom*10*dodaj_odejmij(&wyrazenie_wsk);
+            zmienna_X+=0.1f/zoom;
 
-                        NVIC_ClearPendingIRQ(PORTA_IRQn);
-                        PORTA->ISFR = (1 << dotyk_IRQ_pin);
-                        dotyk_IRQ = 0;
-                        
-                        return wykres(zoom);
-                    }
-                }
-                NVIC_ClearPendingIRQ(PORTA_IRQn);
-                PORTA->ISFR = (1 << dotyk_IRQ_pin);
-                dotyk_IRQ = 0;
-                rysuj_hud();
-                break;
+            if (wynik != wynik){continue;}
+
+            int16_t x_offset = x_px - y_px;
+            int16_t y_offset = (int16_t)wynik -y_px;
+
+            if (x_offset >119 || x_offset <-119 || y_offset >159 || y_offset <-159){continue;}
+
+            uint8_t kolor=255;
+
+            if (wynik > 159) {wynik = 159;}
+            if (wynik < -159) {wynik = -159;}
+
+            if (wynik <0) {kolor = -wynik;}
+            if (wynik >=0) {kolor = wynik;}
+
+            if (y_px <= -65 || y_px >= 65)
+            {
+                lcd_prostokat(119+x_offset, 159-y_offset, 119+x_offset, 159-y_offset, kolor_rgb(0,0,255));
+                continue;
             }
+            lcd_prostokat(119+x_offset, 159-y_offset, 119+x_offset, 159-y_offset, kolor_rgb(255, 255-kolor*8/5, kolor*8/5));
+
+            //lcd_prostokat(119+x_offset, 159-y_offset+1, 119+x_offset, 319, kolor_rgb(1,1,1));
         }
+        zmienna_Y -=0.1f/zoom;
     }
 }
 
+void rysuj_funkcje(uint8_t zoom, uint8_t wymiary)
+{
+    uint16_t px, py;
+    while(1)
+    {
+        uint8_t klikniety = 0;
+        if (wymiary == 2){wykres(zoom);}
+        else {wykres_3d(zoom);}
+
+        dotyk_kasuj_flagi();
+
+        while(1)
+        {
+            czekaj_na_dotyk();
+            spi_init(SPI_MODE_0,TOUCH_SPEED,SPI_SIDE_MASTER);
+            px = dotyk_odczyt_k(ramka_x);
+            py = dotyk_odczyt_k(ramka_y);
+            spi_init(SPI_MODE_0,LCD_SPEED,SPI_SIDE_MASTER);
+
+            for (uint8_t i = 0; i<2; i++)
+            {
+                if (px >= przyciski2[i].x0 && px <= przyciski2[i].x1 && py >= przyciski2[i].y0 && py <= przyciski2[i].y1)
+                {
+                    if (przyciski2[i].znak == '+' && zoom <254) {zoom+=2;}
+                    if (przyciski2[i].znak == '-' && zoom > 2) {zoom-=2;}
+                    klikniety = 1;
+                    dotyk_kasuj_flagi();
+                }
+            }
+            if (!klikniety)
+            {
+                dotyk_kasuj_flagi();
+                rysuj_hud();
+                return;
+            }
+            else{break;}
+        }
+    }
+}
+    
 void kalibracja()
 {
-
-    // wyrazenie[0]='X';
-    // wyrazenie[1]='\0';
-
-    // wykres(1);
+    // dopisz_do_wyrazenia("X^2+Y^2-10");
+    // wykres_3d(1);
+    // while(1);
 
     uint16_t y1, y2, y3, y4;
     uint16_t x1, x2, x3, x4;
 
     przycisk_typ informacja1 = {70, 132, 170, 148, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "KALIBRACJA", '?'};
-
     przycisk_typ informacja2 = {30, 152, 210, 168, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "dotknij i przytrzymaj", '?'};
-
     przycisk_typ informacja3 = {60, 172, 180, 188, kolor_rgb(255, 162, 0), kolor_rgb(1,1,1), "czerwone pole", '?'};
 
     rysuj_przycisk(informacja1);
@@ -887,13 +945,14 @@ void kalibracja()
     // raw = wsp * px + offset
     // wsp jednego punktu = (raw - offset)/px
     // px = (raw-offset)/wsp
+
+    spi_init(SPI_MODE_0,LCD_SPEED,SPI_SIDE_MASTER);
 }
 
 void rysuj_klawiature(uint8_t strona)
 {
     if(strona==0)
     {
-        
         for(uint8_t i = 0; i<20; i++)
         {
             rysuj_przycisk (przyciski0[i]);
@@ -905,37 +964,18 @@ void rysuj_klawiature(uint8_t strona)
     {
         rysuj_przycisk (przyciski1[i]);
     }
-
-}
-
-void dopisz_do_wyrazenia(char *znak)
-{
-    while(*znak!='\0')
-    {
-        lcd_znak(kursor, 40, *znak, kolor_rgb(1,1,1), kolor_rgb(255,255,255));
-        wyrazenie[dlugosc_wyrazenia] = *znak;
-        znak++;
-        dlugosc_wyrazenia++;
-        kursor +=8;
-    }
-    wyrazenie[dlugosc_wyrazenia] = '\0';
 }
 
 void wyczysc_kalk()
 {
-
     lcd_prostokat(20, 20, 220, 60, kolor_rgb(255, 162, 0));
-
     lcd_prostokat(22, 22, 218, 58, kolor_rgb(255,255,255));
-
 }
 
 void policz()
 {
     char *wyrazenie_wsk = wyrazenie;
-
     float wynik;
-
     char wynik_s[24];
     
     wyrazenie[dlugosc_wyrazenia]='\0';
@@ -947,9 +987,7 @@ void policz()
     uint8_t i = 0;
     
     while(wynik_s[i]!='\0'){i++;}
-
     i--;
-
     for(; i>0; i--)
     {
         if(wynik_s[i]!='0'){break;}
@@ -963,15 +1001,18 @@ void policz()
     kursor = 30;
 
     dopisz_do_wyrazenia(wynik_s);
-
 }
 
 void przycisk_skan()
 {
     uint16_t px, py;
 
+    spi_init(SPI_MODE_0,TOUCH_SPEED,SPI_SIDE_MASTER);
+
     px = dotyk_odczyt_k(ramka_x);
     py = dotyk_odczyt_k(ramka_y);
+
+    spi_init(SPI_MODE_0,LCD_SPEED,SPI_SIDE_MASTER);
 
     static uint8_t strona = 0;
 
@@ -995,22 +1036,38 @@ void przycisk_skan()
             if(znak == '=')
             {
                 i=0;
+                
+                while(wyrazenie[i]!= '\0')
+                {                
+                    if(wyrazenie[i]=='Y'){
+                        rysuj_funkcje(1,3);
+
+                        strona = 0;
+                        dlugosc_wyrazenia = 0;
+                        kursor = 30;
+                        wyrazenie[0]='\0';
+
+                        return;
+                    }
+                    i++;
+                }
+
+                i=0;
 
                 while(wyrazenie[i]!= '\0')
                 {
                     if(wyrazenie[i]=='X'){
-                    wykres(10);
+                        rysuj_funkcje(10,2);
 
-                    strona = 0;
-                    dlugosc_wyrazenia = 0;
-                    kursor = 30;
-                    wyrazenie[0]='\0';
+                        strona = 0;
+                        dlugosc_wyrazenia = 0;
+                        kursor = 30;
+                        wyrazenie[0]='\0';
 
-                    return;
-                }
+                        return;
+                    }
                     i++;
                 }
-
                 policz();
                 return;
             }
@@ -1095,7 +1152,6 @@ void przycisk_skan()
 
 void init_all()
 {
-
     GPIO_init();
 
     uart_status_t status;
@@ -1117,9 +1173,8 @@ void init_all()
     spi_status = spi_init
     (
         SPI_MODE_0,
-        1000000U,
+        TOUCH_SPEED,
         SPI_SIDE_MASTER
-
     );
 
     if (spi_status != SPI_OK)
@@ -1146,29 +1201,18 @@ void rysuj_kursor()
 
 int main(void)
 {
-
     init_all();
     rysuj_hud();
     rysuj_kursor();
 
-    
     while (1)
     {
-        if (dotyk_IRQ)
-        {
-            for (volatile uint32_t d = 0; d < 50000; d++);
-
-            if (!(PTA->PDIR & (1 << dotyk_IRQ_pin)))
-            {
-                dotyk_IRQ = 0;
-                usun_kursor();
-                przycisk_skan();
-                rysuj_kursor();
-
-            }
-            NVIC_ClearPendingIRQ(PORTA_IRQn);
-            PORTA->ISFR = (1 << dotyk_IRQ_pin);
-            dotyk_IRQ = 0;
-        }
+        czekaj_na_dotyk();
+                
+        usun_kursor();
+        przycisk_skan();
+        rysuj_kursor();
+        
+        dotyk_kasuj_flagi();
     }
 }
