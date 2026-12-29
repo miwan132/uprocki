@@ -18,7 +18,7 @@
 od lewej
 
 0   - start
-1:3 - pomiar (101 - pomiar x || 001 pomiar y) 
+1:3 - pomiar (101 - pomiar x || 001 pomiar y)
 4   - rozdzielczosc pomiaru (0 - 12b || 1 - 8b)
 5   - typ pomiaru (0 roznicowy)
 6:7 - tryb pracy (00 - oszczedzanie || 11 - always on)
@@ -71,7 +71,7 @@ od lewej
 
 
 //PINY
-/* 
+/*
 
 ==uart==
 TX  B1
@@ -95,14 +95,6 @@ B6  RESET
 #define lcd_CS_pin      11
 #define lcd_DC_pin      10
 #define lcd_RESET_pin   6
-
-// typedef enum
-// {
-//     liczenie,
-//     rysowanie_wykresu
-// }stan_typ;
-
-//stan_typ stan = {liczenie};
 
 volatile uint8_t dotyk_IRQ = 0;
 static uint8_t kursor = 30;
@@ -295,6 +287,13 @@ przycisk_typ przyciski2[] = {
     {205, 285, 230, 310, kolor_rgb(255, 94, 0), kolor_rgb(1,1,1), "-", '-'}
 };
 
+/**
+ * @brief Zatrzymuje MCU przed wykonywaniem dalszej części programu
+ * 
+ * @param[in] czas Ilość czasu, na którą MCU jest zatrzymany wyrażona w milisekundach
+ * 
+ * @warning Obecnie niepracyzyjne, trzeba wymienić na systick
+ */
 void opoznienie_ms(uint32_t czas)
 {
     while (czas--)
@@ -359,7 +358,7 @@ float dodaj_odejmij(char **cyfra)
 float pomnoz_podziel(char **cyfra)
 {
     float a = potega(cyfra);
-    
+
     while(**cyfra == '*' || **cyfra == '/')
     {
         char znak = **cyfra;
@@ -382,7 +381,7 @@ float potega(char **cyfra)
     {
         (*cyfra)++;
         float b = funkcje(cyfra);
-    
+
         a = powf(a,b);
     }
     return a;
@@ -450,7 +449,7 @@ void GPIO_init()
     PORTA->PCR[dotyk_IRQ_pin] = PORT_PCR_MUX(1) | PORT_PCR_IRQC(0xa) | PORT_PCR_PE_MASK | PORT_PCR_PS_MASK ;		//0x8 - poziom "0"; 0x9 - zbocze narastające; 0xa - zbocze opadające; 0xb - obydwa zbocza
 	PTA->PDDR &= ~(1<<dotyk_IRQ_pin);
     PORTA->ISFR = (1<<dotyk_IRQ_pin);
-    NVIC_SetPriority(PORTA_IRQn, 3); 
+    NVIC_SetPriority(PORTA_IRQn, 3);
 	NVIC_ClearPendingIRQ(PORTA_IRQn);
 	NVIC_EnableIRQ(PORTA_IRQn);
     __enable_irq();
@@ -481,7 +480,13 @@ void dotyk_off()
 {
     PTA->PSOR = (1<<dotyk_CS_pin);
 }
-
+/**
+ * @brief Odczytuje współrzędną dotyku,
+ * a następnie zwraca nieskalibrowane miejsce dotyku
+ * 
+ * @param ramka Wybiera czy sprawdzana jest współzedną X czy Y
+ * @return uint16_t Współrzędna dotyku wyrażona w nieokreślonej jednostce
+ */
 uint16_t dotyk_odczyt(uint8_t ramka)
 {
     uint8_t MSB;
@@ -500,7 +505,13 @@ uint16_t dotyk_odczyt(uint8_t ramka)
 
     return wynik;
 }
-
+/**
+ * @brief Odczytuje współrzędną dotyku, kalibruje ją,
+ * a następnie zwraca pozycję naciśniętego piksela
+ * 
+ * @param ramka Wybiera czy sprawdzana jest współzedną X czy Y
+ * @return uint16_t Współrzędna dotyku wyrażona w pikselach wyświetlacza
+ */
 uint16_t dotyk_odczyt_k(uint8_t ramka)
 {
     uint16_t raw = dotyk_odczyt(ramka);
@@ -512,7 +523,7 @@ uint16_t dotyk_odczyt_k(uint8_t ramka)
         pozycja=(raw - bx)/ax;
         if (pozycja<0){pozycja = 0;}
         if (pozycja>239){pozycja = 239;}
-    }    
+    }
     if(ramka == ramka_y)
     {
         pozycja=(raw - by)/ay;
@@ -529,6 +540,10 @@ void dotyk_kasuj_flagi()
     dotyk_IRQ = 0;
 }
 
+/**
+ * @brief Blokuje działanie kontrolera do momentu dotknięcia wyświetlacza
+ * 
+ */
 void czekaj_na_dotyk()
 {
     while (1)
@@ -546,7 +561,13 @@ void czekaj_na_dotyk()
         }
     }
 }
-
+/**
+ * @brief Obsługuje przerwania sprzętowe dotyku
+ * 
+ * @warning Wyświetlacz po każdym odczycie generuje kolejne przerwanie,
+ * więc jego flagę trzeba dodatkowo czyścić po odczycie
+ * 
+ */
 void PORTA_IRQHandler(void)
 {
     if(PORTA->ISFR & (1<<dotyk_IRQ_pin))
@@ -595,27 +616,33 @@ void lcd_wyslanie_danej(uint8_t dana)
     lcd_off();
 }
 
-void lcd_odczyt_komendy(uint8_t ramka, uint8_t *id)
+/**
+ * @brief Wysyła komendę do wyświetlacza i odbiera informacje zwrotne
+ * 
+ * @param komenda Kod wysłany do kontrolera
+ * @param zwrot Informacje zwracane przez wyświetlacz 
+ */
+void lcd_odczyt_komendy(uint8_t komenda, uint8_t *zwrot)
 {
     dotyk_off();
     lcd_on();
 
-    PTB->PCOR = (1<<lcd_DC_pin);
-    spi_master_write(ramka);
-    PTB->PSOR = (1<<lcd_DC_pin);
+    lcd_command_mode();
+    spi_master_write(komenda);
+    lcd_data_mode();
 
     uint8_t id_temp[4];
 
     id_temp[0] = spi_master_write(0x00); // pierwszy bit tego bajtu jest dummy
-    id_temp[1] = spi_master_write(0x00); 
+    id_temp[1] = spi_master_write(0x00);
     id_temp[2] = spi_master_write(0x00);
     id_temp[3]= spi_master_write(0x00); // tylko 1 bit
 
     lcd_off();
 
-    id[0] = (uint8_t)((id_temp[0] << 1) | (id_temp[1] >> 7));
-    id[1] = (uint8_t)((id_temp[1] << 1) | (id_temp[2] >> 7));
-    id[2] = (uint8_t)((id_temp[2] << 1) | (id_temp[3] >> 7));
+    zwrot[0] = (uint8_t)((id_temp[0] << 1) | (id_temp[1] >> 7));
+    zwrot[1] = (uint8_t)((id_temp[1] << 1) | (id_temp[2] >> 7));
+    zwrot[2] = (uint8_t)((id_temp[2] << 1) | (id_temp[3] >> 7));
 }
 
 void lcd_reset()
@@ -626,7 +653,7 @@ void lcd_reset()
     opoznienie_ms(20);
     PTB->PSOR = (1<<lcd_RESET_pin);
     opoznienie_ms(150);
-} 
+}
 
 void lcd_init()
 {
@@ -638,12 +665,21 @@ void lcd_init()
     lcd_wyslanie_komendy(DISP_ON);
 }
 
+/**
+ * @brief Rysuje na ekranie prostokąt
+ *
+ * @param x0 Lewa współrzędna krawędzi prostokąta
+ * @param y0 Górna współrzędna krawędzi prostokąta
+ * @param x1 Prawa współrzędna krawędzi prostokąta
+ * @param y1 Dolna współrzędna krawędzi prostokąta
+ * @param kolor W formacie RGB 565
+ */
 void lcd_prostokat(uint16_t x0, uint16_t y0,uint16_t x1,uint16_t y1,uint16_t kolor) //239 x 319
 {
     lcd_wyslanie_komendy(COLUMN_ADDR);
     lcd_wyslanie_danej(x0>>8); lcd_wyslanie_danej(x0 & 0xff);
     lcd_wyslanie_danej(x1>>8); lcd_wyslanie_danej(x1 & 0xff);
-  
+
     lcd_wyslanie_komendy(PAGE_ADDR);
     lcd_wyslanie_danej(y0>>8); lcd_wyslanie_danej(y0 & 0xff);
     lcd_wyslanie_danej(y1>>8); lcd_wyslanie_danej(y1 & 0xff);
@@ -663,12 +699,21 @@ void lcd_prostokat(uint16_t x0, uint16_t y0,uint16_t x1,uint16_t y1,uint16_t kol
     lcd_off();
 }
 
+/**
+ * @brief Wyświetla na wyświetlaczu pojedynczy znak
+ *
+ * @param x Współrzędna x znaku
+ * @param y Współrzędna y znaku
+ * @param znak Znak jaki ma zostać narysowany
+ * @param kolor_znaki W formacie RGB 565s
+ * @param kolor_tla W formacie RGB 565
+ */
 void lcd_znak(uint16_t x, uint16_t y, char znak, uint16_t kolor_znaku, uint16_t kolor_tla)
 {
     lcd_wyslanie_komendy(COLUMN_ADDR);
     lcd_wyslanie_danej(x>>8); lcd_wyslanie_danej(x & 0xff);
     lcd_wyslanie_danej((x+7)>>8); lcd_wyslanie_danej((x+7) & 0xff);
-  
+
     lcd_wyslanie_komendy(PAGE_ADDR);
     lcd_wyslanie_danej(y>>8); lcd_wyslanie_danej(y & 0xff);
     lcd_wyslanie_danej((y+7)>>8); lcd_wyslanie_danej((y+7) & 0xff);
@@ -680,7 +725,7 @@ void lcd_znak(uint16_t x, uint16_t y, char znak, uint16_t kolor_znaku, uint16_t 
     {
         znak_id = 31;
     }
-    
+
     uint8_t bit =  0b00000001;
 
     dotyk_off();
@@ -708,15 +753,31 @@ void lcd_znak(uint16_t x, uint16_t y, char znak, uint16_t kolor_znaku, uint16_t 
     lcd_off();
 }
 
+/**
+ * @brief Wyświetla na wyświetlaczu podany tekst
+ *
+ * @param x Współrzędna x początku tekstu
+ * @param y Współrzędna y tekstu
+ * @param tekst Wskaźnik na tablice char zawierającą tekst
+ * @param kolor_tekstu W formacie RGB 565
+ * @param kolor_tla W formacie RGB 565
+ */
+
 void lcd_tekst(uint16_t x, uint16_t y, const char *tekst, uint16_t kolor_tekstu, uint16_t kolor_tla)
 {
     while(*tekst !='\0')
     {
         lcd_znak(x,y,*tekst, kolor_tekstu, kolor_tla);
-        x+=8; 
+        x+=8;
         tekst++;
     }
 }
+
+/**
+ * @brief Rysuje pojedynczy przycisk
+ *
+ * @param przycisk Obiekt typu "przycisk_typ", który ma zostać narysowany
+ */
 
 void rysuj_przycisk(przycisk_typ przycisk)
 {
@@ -726,6 +787,16 @@ void rysuj_przycisk(przycisk_typ przycisk)
     lcd_tekst(przycisk.x0 + (przycisk.x1-przycisk.x0+4-8*i)/2, (przycisk.y0+przycisk.y1)/2 - 2, przycisk.tekst, przycisk.kolor_tekstu, przycisk.kolor_przycisku);
 }
 
+/**
+ * @brief Rysuje punkt kalibracyjny i pobiera zapisane współrzędne dotyku
+ *
+ * @note Blokuje MCU do czasu naciśnięcia na ekran
+ *
+ * @param[in] x Współrzędna x rysowanego punktu
+ * @param[in] y Współrzędna y rysowanego punktu
+ * @param[out] x_kal Współrzędna x miejsca dotyku
+ * @param[out] y_kal Współrzędna y miejsca dotyku
+ */
 void punkt_kalibracyjny(uint16_t x, uint16_t y, uint16_t *x_kal, uint16_t *y_kal)
 {
     uart_print("kalibracja, dotknij punktu\r\n");
@@ -740,7 +811,7 @@ void punkt_kalibracyjny(uint16_t x, uint16_t y, uint16_t *x_kal, uint16_t *y_kal
 
     dotyk_kasuj_flagi();
 
-    while(!(PTA->PDIR & (1 << dotyk_IRQ_pin))); 
+    while(!(PTA->PDIR & (1 << dotyk_IRQ_pin)));
     opoznienie_ms(50);
 
     lcd_prostokat(x-10,y-10,x+10,y+10, kolor_g);
@@ -763,6 +834,14 @@ void rysuj_hud()
 
 }
 
+/**
+ * @brief Dopisuje na koniec zmiennej globalnej wyrazenia zawartość tablicy
+ * i dorysowywuje to na ekran.
+ *
+ * @note Kończy wyrażenie znakiem końca stringa '\0'
+ *
+ * @param[in] znak Wskaźnik na tablicę znaków, które mają być dopisane
+ */
 void dopisz_do_wyrazenia(char *znak)
 {
     while(*znak!='\0')
@@ -775,7 +854,10 @@ void dopisz_do_wyrazenia(char *znak)
     }
     wyrazenie[dlugosc_wyrazenia] = '\0';
 }
-
+/**
+ * @brief Rysuje czarne tło i osie wykresu
+ *
+ */
 void wykres_layout()
 {
     lcd_prostokat(0, 0, 239, 319, kolor_rgb(1,1,1));
@@ -798,9 +880,13 @@ void wykres_layout()
         }
     }
 }
-
+/**
+ * @brief Rysuje wykres w 2 osiach
+ *
+ * @param zoom Zarządza zakresem rysowania wykresu
+ */
 void wykres(uint8_t zoom)
-{   
+{
     wykres_layout();
 
     uint16_t px, py;
@@ -815,7 +901,7 @@ void wykres(uint8_t zoom)
         char *wyrazenie_wsk = wyrazenie;
         wynik = zoom*10*dodaj_odejmij(&wyrazenie_wsk);
 
-        if (!(wynik < 159 && wynik > -159)){continue;} 
+        if (!(wynik < 159 && wynik > -159)){continue;}
 
         uint8_t kolor=255;
 
@@ -826,6 +912,11 @@ void wykres(uint8_t zoom)
     }
 }
 
+/**
+ * @brief Rysuje wykres w 3 osiach
+ *
+ * @param zoom Zarządza zakresem rysowania wykresu
+ */
 void wykres_3d(uint8_t zoom)
 {
     wykres_layout();
@@ -870,6 +961,13 @@ void wykres_3d(uint8_t zoom)
     }
 }
 
+/**
+ * @brief Wywołuje odpowiednią funkcje rysowania wykresu o danym przybliżeniu,
+ * Rysuje przyciski do zarządzania przybliżeniem.
+ *
+ * @param zoom Parametr sterujący zakresem rysowania funkcji
+ * @param wymiary Wybiera ilość osi wykresu [2|3]
+ */
 void rysuj_funkcje(uint8_t zoom, uint8_t wymiary)
 {
     uint16_t px, py;
@@ -909,7 +1007,15 @@ void rysuj_funkcje(uint8_t zoom, uint8_t wymiary)
         }
     }
 }
-    
+
+
+/**
+ * @brief Wykonuje kalibracje dotyku na podstawie 4 punktów
+ * Wyznacza współczynniki funkcji liniowej
+ * na wspólrzędne ekranu  wyrażone w pikselach
+ * @note Po zakończeniu kalibracji ustawia częstotliwośc
+ * zgodnie ze stałą LCD_SPEED
+ */
 void kalibracja()
 {
     // dopisz_do_wyrazenia("X^2+Y^2-10");
@@ -949,6 +1055,11 @@ void kalibracja()
     spi_init(SPI_MODE_0,LCD_SPEED,SPI_SIDE_MASTER);
 }
 
+/**
+ * @brief funkcja rysująca przyciski ze struktury przycisk_typ
+ *
+ * @param[in] strona wybiera tablice przycisków, które mają być narysowane
+ */
 void rysuj_klawiature(uint8_t strona)
 {
     if(strona==0)
@@ -972,20 +1083,27 @@ void wyczysc_kalk()
     lcd_prostokat(22, 22, 218, 58, kolor_rgb(255,255,255));
 }
 
+/**
+ * @brief Oblicza wartość wyrazenia zawartej w stałej globalnej "wyrazenie"
+ *
+ * @note wynik zapisywany jest w zmiennej globalnej "wyrazenie"
+ *
+ */
+
 void policz()
 {
     char *wyrazenie_wsk = wyrazenie;
     float wynik;
     char wynik_s[24];
-    
+
     wyrazenie[dlugosc_wyrazenia]='\0';
-    
+
     wynik = dodaj_odejmij(&wyrazenie_wsk);
 
     ftoa(wynik, wynik_s, 4);
 
     uint8_t i = 0;
-    
+
     while(wynik_s[i]!='\0'){i++;}
     i--;
     for(; i>0; i--)
@@ -995,7 +1113,7 @@ void policz()
     }
 
     if(wynik_s[i]=='.'){wynik_s[i]='\0';}
-    
+
     wyczysc_kalk();
     dlugosc_wyrazenia = 0;
     kursor = 30;
@@ -1003,6 +1121,12 @@ void policz()
     dopisz_do_wyrazenia(wynik_s);
 }
 
+
+/**
+ * @brief Odczytuje dane o dotyku i porównuje je ze współrzędnymi przycisków.
+ * a następnie wykonuje przypisaną do nich akcjie
+ *
+ */
 void przycisk_skan()
 {
     uint16_t px, py;
@@ -1022,7 +1146,7 @@ void przycisk_skan()
     {
         if (px >= przyciski0[i].x0 && px <= przyciski0[i].x1 && py >= przyciski0[i].y0 && py <= przyciski0[i].y1)
         {
-            
+
             if (strona == 0)
             {
                 znak = przyciski0[i].znak;
@@ -1036,9 +1160,9 @@ void przycisk_skan()
             if(znak == '=')
             {
                 i=0;
-                
+
                 while(wyrazenie[i]!= '\0')
-                {                
+                {
                     if(wyrazenie[i]=='Y'){
                         rysuj_funkcje(1,3);
 
@@ -1150,6 +1274,10 @@ void przycisk_skan()
     }
 }
 
+/**
+ * @brief Inicjalizuje piny GPIO, UART, SPI oraz wyświetlacz, dodatkowo wywołuje kalibracje
+ * czujnika dotyku
+ */
 void init_all()
 {
     GPIO_init();
@@ -1169,7 +1297,7 @@ void init_all()
     }
 
     spi_status_t spi_status;
-    
+
     spi_status = spi_init
     (
         SPI_MODE_0,
@@ -1208,11 +1336,11 @@ int main(void)
     while (1)
     {
         czekaj_na_dotyk();
-                
+
         usun_kursor();
         przycisk_skan();
         rysuj_kursor();
-        
+
         dotyk_kasuj_flagi();
     }
 }
